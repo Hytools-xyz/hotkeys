@@ -1,0 +1,16 @@
+{
+  "Group": "xyz.hytools",
+  "Name": "Hotkeys",
+  "Version": "0.1.0",
+  "Description": "Configurable command shortcuts with operator defaults and per-player overrides",
+  "Authors": [
+    {
+      "Name": "Hytools",
+      "Url": "https://github.com/Hytools-xyz"
+    }
+  ],
+  "Website": "https://github.com/Hytools-xyz/hotkeys",
+  "Main": "xyz.hytools.hotkeys.HotkeysPlugin",
+  "ServerVersion": "*",
+  "IncludesAssetPack": true
+}

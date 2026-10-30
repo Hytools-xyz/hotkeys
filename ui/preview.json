@@ -1,0 +1,23 @@
+{
+  "title": "Hotkeys",
+  "languageChoice": "external",
+  "start": "player",
+  "languages": [
+    {
+      "id": "en-US",
+      "label": "English",
+      "file": "src/main/resources/defaults/languages/en-US.json"
+    }
+  ],
+  "screens": {
+    "player": {
+      "document": "src/main/resources/Common/UI/Custom/Pages/HotkeysPage.ui",
+      "bindings": {
+        "#Heading.Text": { "key": "page.player.title" },
+        "#Hint.Text": { "key": "page.player.hint" },
+        "#Columns.Text": { "key": "page.columns" },
+        "#AddButton.Text": { "key": "button.add" }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+// Default Hytools UI colors. See .cursor/skills/hytale-ui/palette.ui.
+
+@Charcoal = #151A1B;
+@Forest = #273B39;
+@ForestDeep = #1E2C2A;
+@Gold = #9C754B;
+@OffWhite = #EDF0E9;
+@Parchment = #F8F7F2;
+@Ink = #222A28;
