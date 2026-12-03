@@ -5,8 +5,7 @@ $C.@PageOverlay {
   LayoutMode: Middle;
 
   $C.@Container #Panel {
-    Anchor: (Width: 920, Height: 620);
-    @CloseButton = true;
+    Anchor: (Width: 980, Height: 640);
 
     #Title {
       $C.@Title #Heading {
@@ -18,20 +17,41 @@ $C.@PageOverlay {
       LayoutMode: Top;
 
       Label #Hint {
-        Text: "Change a command, turn one off, or add your own. Server entries stay shared.";
+        Text: "Hold Walk and press a hotbar key. Walk is Alt unless you remapped it. This works on the ground.";
         Style: (FontSize: 14, TextColor: $P.@OffWhite, Wrap: true);
         Anchor: (Bottom: 8);
       }
 
+      Group #Window {
+        LayoutMode: Left;
+        Anchor: (Height: 36, Bottom: 8);
+
+        Label #WindowLabel {
+          Text: "Window ms";
+          Anchor: (Width: 110);
+          Style: (FontSize: 14, TextColor: $P.@Gold, VerticalAlignment: Center);
+        }
+
+        $C.@TextField #ChordMillis {
+          @Anchor = (Width: 80, Right: 6);
+          PlaceholderText: "700";
+        }
+
+        $C.@SmallSecondaryTextButton #SaveWindow {
+          @Anchor = (Width: 78);
+          @Text = "Save";
+        }
+      }
+
       Label #Columns {
-        Text: "Id    Source    Label    Command    On";
+        Text: "Id    Source    Label    Command    Key    On";
         Style: (FontSize: 12, TextColor: $P.@Gold);
         Anchor: (Bottom: 4);
       }
 
       Group #List {
         LayoutMode: TopScrolling;
-        Anchor: (Height: 360);
+        Anchor: (Height: 316);
         ScrollbarStyle: $C.@DefaultScrollbarStyle;
         Padding: (Right: 8);
 
@@ -57,8 +77,13 @@ $C.@PageOverlay {
           }
 
           $C.@TextField {
-            @Anchor = (Width: 240, Right: 6);
+            @Anchor = (Width: 210, Right: 6);
             Value: "home";
+          }
+
+          $C.@TextField {
+            @Anchor = (Width: 48, Right: 6);
+            Value: "1";
           }
 
           $C.@CheckBox {
@@ -111,8 +136,13 @@ $C.@PageOverlay {
         }
 
         $C.@TextField #NewCommand {
-          @Anchor = (Width: 240, Right: 6);
+          @Anchor = (Width: 210, Right: 6);
           PlaceholderText: "command";
+        }
+
+        $C.@TextField #NewSlot {
+          @Anchor = (Width: 56, Right: 6);
+          PlaceholderText: "1-8";
         }
 
         $C.@SmallSecondaryTextButton #AddButton {

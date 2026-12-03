@@ -26,7 +26,12 @@ Group {
   }
 
   $C.@TextField #Command {
-    @Anchor = (Width: 240, Right: 6);
+    @Anchor = (Width: 210, Right: 6);
+  }
+
+  $C.@TextField #Slot {
+    @Anchor = (Width: 48, Right: 6);
+    PlaceholderText: "1-8";
   }
 
   $C.@CheckBox #Enabled {

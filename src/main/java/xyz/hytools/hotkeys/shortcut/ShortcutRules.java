@@ -14,6 +14,9 @@ public final class ShortcutRules {
     public static final int MAX_LIST = 32;
     public static final int MAX_LABEL = 48;
     public static final int MAX_COMMAND = 256;
+    public static final int CHORD_DEFAULT_MILLIS = 700;
+    public static final int CHORD_MIN_MILLIS = 200;
+    public static final int CHORD_MAX_MILLIS = 2000;
 
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
     private static final Set<String> BLOCKED = Set.of("hotkeys", "hk");
@@ -25,7 +28,9 @@ public final class ShortcutRules {
         NONE,
         ID,
         LABEL,
-        COMMAND
+        COMMAND,
+        SLOT,
+        CHORD
     }
 
     /**
@@ -93,5 +98,55 @@ public final class ShortcutRules {
             return new CommandText(null, Problem.COMMAND);
         }
         return new CommandText(command, Problem.NONE);
+    }
+
+    /**
+     * Blank means no physical key. Otherwise the value is a hotbar number from 1 to 8.
+     * Slot 9 is reserved as the brief parking slot.
+     */
+    public record SlotText(int value, @Nonnull Problem problem) {
+        public boolean ok() {
+            return problem == Problem.NONE;
+        }
+    }
+
+    @Nonnull
+    public static SlotText normalizeSlot(@Nullable final String raw) {
+        if (raw == null || raw.isBlank()) {
+            return new SlotText(0, Problem.NONE);
+        }
+        final String text = raw.trim();
+        if (text.length() != 1 || text.charAt(0) < '1' || text.charAt(0) > '8') {
+            return new SlotText(0, Problem.SLOT);
+        }
+        return new SlotText(text.charAt(0) - '0', Problem.NONE);
+    }
+
+    /**
+     * Blank clears a player override when {@code blankClears} is true. Otherwise blank is invalid.
+     * A number is accepted from {@link #CHORD_MIN_MILLIS} through {@link #CHORD_MAX_MILLIS}.
+     */
+    public record ChordText(@Nullable Integer value, @Nonnull Problem problem) {
+        public boolean ok() {
+            return problem == Problem.NONE;
+        }
+    }
+
+    @Nonnull
+    public static ChordText normalizeChord(@Nullable final String raw, final boolean blankClears) {
+        if (raw == null || raw.isBlank()) {
+            return blankClears
+                ? new ChordText(null, Problem.NONE)
+                : new ChordText(null, Problem.CHORD);
+        }
+        try {
+            final int value = Integer.parseInt(raw.trim());
+            if (value < CHORD_MIN_MILLIS || value > CHORD_MAX_MILLIS) {
+                return new ChordText(null, Problem.CHORD);
+            }
+            return new ChordText(Integer.valueOf(value), Problem.NONE);
+        } catch (NumberFormatException ignored) {
+            return new ChordText(null, Problem.CHORD);
+        }
     }
 }

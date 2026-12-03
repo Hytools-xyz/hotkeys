@@ -15,8 +15,9 @@ Server operators often want a short way to run a command that players use all th
 
 ## 2. Player experience
 
-- `/hotkeys` opens the player's page. Server shortcuts are listed with that player's command and on/off flag. Personal shortcuts are listed under them.
-- The player can change a server shortcut's command, turn it off, reset it, and add or delete personal shortcuts.
+- `/hotkeys` opens the player's page. Server shortcuts are listed with that player's command, key, and on/off flag. Personal shortcuts are listed under them.
+- The player can change a server shortcut's command and key, turn it off, reset it, and add or delete personal shortcuts.
+- Press Walk, then hotbar 1–8 during the window, to run the shortcut bound to that number. The window defaults to 700 ms. An operator sets it in `config.json` (`ChordMillis`) or on the admin page. A player can override it; blank uses the server default. Values are 200–2000 ms. If that slot is already selected, the selection moves to slot 9 for the window so the press can register, then returns when the window ends. After that it changes slots normally until the next Walk press. Walk is Alt unless the player remapped it in Controls. This only works while standing on the ground. Slot 9 is reserved. An empty key means the shortcut stays command-only.
 - `/hk <id>` or `/hotkeys run <id>` runs the resolved command. A turned-off or unknown id is told to that player. The command line is not posted into public chat. The target command's own permission still applies, and its own messages are shown.
 - `/hotkeys admin` opens the shared list for someone with `hotkeys.admin`. That page edits labels, commands, and the on/off flag, and it can add or delete server entries. It does not show the admin's personal overrides.
 
@@ -29,13 +30,14 @@ Server operators often want a short way to run a command that players use all th
 - [x] English strings in `languages/en-US.json`
 
 ### Optional / later
-- [ ] Physical keys while playing
+- [x] Walk + hotbar 1–8, cancelling the slot swap. Slot 9 is a brief park when the bound slot is already selected.
+- [ ] Arbitrary keys other than Walk + hotbar
 - [ ] More languages
 - [ ] Reload JSON from disk without a plugin reload
 
 ## 4. Non-goals
 
-- Binding a physical key during play. Client keybinds are local `InputActions`, and the release server has no packet to register one.
+- Registering an arbitrary client key. The release server has no packet for that. Walk + hotbar is the supported combo because both already arrive as movement state and a hotbar-swap interaction.
 - Running a shortcut as the console, or bypassing the target command's permission.
 - Letting a shortcut call `hotkeys` or `hk`.
 
@@ -61,6 +63,7 @@ Server operators often want a short way to run a command that players use all th
 | Setting | Default | Validation | Notes |
 |---|---|---|---|
 | `Debug` | `false` | Boolean via `BuilderCodec` | Debug lines must not include shortcut command text |
+| `ChordMillis` | `700` | Integer 200–2000 | How long after Walk a hotbar number still counts. Players may override it. |
 
 Shortcut lists are separate JSON files, not `config.json`.
 
@@ -74,17 +77,17 @@ Shortcut lists are separate JSON files, not `config.json`.
 
 ## 9. Compatibility and technical research
 
-- Release server/runtime evidence: `_test-server/Server/HytaleServer.jar` (30 Oct 2026). `CustomUIEventBindingType` has `KeyDown` and no gameplay keybind type.
+- Release server/runtime evidence: `_test-server/Server/HytaleServer.jar` (30 Oct 2026). `CustomUIEventBindingType` has `KeyDown` and no gameplay keybind type. `MovementStates.walking` is the Walk input copied from the client movement packet. Hotbar numbers start `InteractionType.SwapFrom` with `InteractionChainData.targetSlot` `0`–`8`. `InteractionChainStartEvent` is cancellable and runs before the slot changes. `SetActiveSlot` on the hotbar section disconnects the player, so it is not the hook.
 - Shared-source revision: `hytale-shared-source` branch `release` at `e6285f3a4`.
-- Relevant official docs/examples: `CommandManager.handleCommand`, `PlayerRef` implements `CommandSender`, `SelectOverrideRespawnPointPage` dynamic rows, `PrefabEditorSaveSettingsPage` checkbox events, First Steps data-directory seeding.
-- Verified API types/methods: `JavaPlugin`, `withConfig`, `AbstractPlayerCommand`, `requireNoPermission`, `requirePermission`, `ArgTypes.STRING`, `InteractiveCustomUIPage`, `UIEventBuilder.addEventBinding`, `CommandManager.handleCommand`.
-- Assumptions/unverified details: the page layout has not been opened in the game client yet. `KeyDown` was not used, because no shipped page treats it as a global hotkey.
+- Relevant official docs/examples: `CommandManager.handleCommand`, `PlayerRef` implements `CommandSender`, `SelectOverrideRespawnPointPage` dynamic rows, `PrefabEditorSaveSettingsPage` checkbox events, First Steps data-directory seeding. RPG Leveling documents the same Walk + hotbar pattern.
+- Verified API types/methods: `JavaPlugin`, `withConfig`, `AbstractPlayerCommand`, `requireNoPermission`, `requirePermission`, `ArgTypes.STRING`, `InteractiveCustomUIPage`, `UIEventBuilder.addEventBinding`, `CommandManager.handleCommand`, `EntityEventSystem`, `InteractionChainStartEvent.setCancelled`, `MovementStatesComponent`.
+- Assumptions/unverified details: the combo has not been pressed in game yet. The server cannot read the player's remapped Walk key, so the page says Walk and mentions the Alt default. Other mods that also cancel Walk + a hotbar number will conflict on that number.
 - Dependencies and reasons: the release server jar is `provided`. Gson comes from that jar. JUnit is test-only.
 
 ## 10. Security and performance
 
 - Permission boundaries: everyone can edit their own file and run their resolved shortcuts. Server defaults require `hotkeys.admin`. The page checks that permission again before an admin write.
-- Input validation: ids match `[a-z0-9][a-z0-9_-]{0,31}`. Commands are at most 256 characters, one line, no leading slash stored, and the first word cannot be `hotkeys` or `hk`. Labels are at most 48 characters on one line. Each of the server list and a player's personal list stops at 32.
+- Input validation: ids match `[a-z0-9][a-z0-9_-]{0,31}`. Commands are at most 256 characters, one line, no leading slash stored, and the first word cannot be `hotkeys` or `hk`. Labels are at most 48 characters on one line. A key is empty or 1–8, and two shortcuts in the same list cannot share a key. Slot 9 is reserved. Each of the server list and a player's personal list stops at 32.
 - Secret handling: command text is not written at info level.
 - Performance considerations: lists are capped. JSON writes are small and locked.
 - Failure/recovery behavior: a failed save leaves the previous file and shows a status line. An unreadable file stays on disk.
@@ -112,7 +115,7 @@ Shortcut lists are separate JSON files, not `config.json`.
 
 | Question/decision | Status | Resolution |
 |---|---|---|
-| Physical keys vs command shortcuts | Decided | Command shortcuts. Keys are deferred. |
+| Physical keys vs command shortcuts | Decided | Walk + hotbar 1–8 runs a shortcut and cancels the swap, only within about a third of a second after Walk is pressed. If that slot is already selected, the selection parks on slot 9 for that moment and then returns. Later presses while Walk is still held change slots normally. Slot 9 is not bindable. Other keys stay command-only. |
 | Players may add personal shortcuts | Decided | Yes, plus overrides of server entries. |
 | Identity | Decided | `hotkeys`, `xyz.hytools.hotkeys`, `xyz.hytools:Hotkeys`, GPL-3.0-or-later, private remote only when asked. |
 | Chat echo | Decided | The shortcut command is not posted to public chat. The player sees "Ran \<id\>." and the target command's own messages. |
@@ -120,8 +123,8 @@ Shortcut lists are separate JSON files, not `config.json`.
 ## 14. Verification record
 
 - Build: `./mvnw -q test package` succeeded (Java 25, server API 0.7.2).
-- Automated tests: `ShortcutRulesTest` — 6 tests, 0 failures.
-- Plugin load: not run
-- In-game tests: not run
-- Logs: none
-- Known limitations: no physical hotkey. Disk edits need a plugin restart. The page has not been opened in the client.
+- Automated tests: `ShortcutRulesTest` — 8 tests, 0 failures.
+- Plugin load: run `20261030T155041Z-42494` logged `Hotkeys setup complete` and `Enabled plugin xyz.hytools:Hotkeys`. Session restored. Server booted in about 9.2s. No Hotkeys error.
+- In-game tests: the editor page was confirmed earlier. Walk + hotbar has not been pressed in game yet.
+- Logs: `_test-server/.hytools/run-logs/run-20261030T155041Z-42494.log`
+- Known limitations: only Walk + hotbar 1–8, and only on the ground. Slot 9 is the brief park and cannot be a shortcut. The page cannot show the player's remapped Walk key. Disk edits need a plugin restart.

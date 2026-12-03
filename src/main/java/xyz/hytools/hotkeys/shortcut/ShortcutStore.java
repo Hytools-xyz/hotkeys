@@ -35,8 +35,11 @@ public final class ShortcutStore {
         COMMAND,
         DUPLICATE,
         SERVER_EXISTS,
+        SLOT,
+        SLOT_TAKEN,
         FULL,
         LOCKED,
+        CHORD,
         IO
     }
 
@@ -91,8 +94,20 @@ public final class ShortcutStore {
         }
     }
 
+    @Nullable
+    public ResolvedShortcut enabledForSlot(@Nonnull final UUID playerId, final int slot) {
+        synchronized (lock) {
+            return ShortcutBook.enabledForSlot(ShortcutBook.resolve(server, player(playerId)), slot);
+        }
+    }
+
     @Nonnull
-    public Result addServer(@Nonnull final String id, @Nonnull final String label, @Nonnull final String command) {
+    public Result addServer(
+        @Nonnull final String id,
+        @Nonnull final String label,
+        @Nonnull final String command,
+        final int slot
+    ) {
         synchronized (lock) {
             if (!serverWritable) {
                 return Result.LOCKED;
@@ -104,7 +119,11 @@ public final class ShortcutStore {
                 return Result.DUPLICATE;
             }
             final List<Shortcut> next = new ArrayList<>(server);
-            next.add(new Shortcut(id, label, command, true));
+            next.add(new Shortcut(id, label, command, true, slot));
+            final Result slotResult = uniqueServerSlot(next, id, slot);
+            if (slotResult != Result.OK) {
+                return slotResult;
+            }
             return writeServer(next);
         }
     }
@@ -114,7 +133,8 @@ public final class ShortcutStore {
         @Nonnull final String id,
         @Nonnull final String label,
         @Nonnull final String command,
-        final boolean enabled
+        final boolean enabled,
+        final int slot
     ) {
         synchronized (lock) {
             if (!serverWritable) {
@@ -125,7 +145,11 @@ public final class ShortcutStore {
                 return Result.ID;
             }
             final List<Shortcut> next = new ArrayList<>(server);
-            next.set(index, new Shortcut(id, label, command, enabled));
+            next.set(index, new Shortcut(id, label, command, enabled, slot));
+            final Result slotResult = uniqueServerSlot(next, id, slot);
+            if (slotResult != Result.OK) {
+                return slotResult;
+            }
             return writeServer(next);
         }
     }
@@ -157,7 +181,8 @@ public final class ShortcutStore {
         @Nonnull final UUID playerId,
         @Nonnull final String id,
         @Nonnull final String label,
-        @Nonnull final String command
+        @Nonnull final String command,
+        final int slot
     ) {
         synchronized (lock) {
             if (!isPlayerWritable(playerId)) {
@@ -174,8 +199,13 @@ public final class ShortcutStore {
                 return Result.FULL;
             }
             final List<Shortcut> personal = new ArrayList<>(current.personal());
-            personal.add(new Shortcut(id, label, command, true));
-            return writePlayer(playerId, new PlayerShortcuts(current.overrides(), personal));
+            personal.add(new Shortcut(id, label, command, true, slot));
+            final PlayerShortcuts next = keepingChord(current, current.overrides(), personal);
+            final Result slotResult = uniquePlayerSlot(next, id, slot);
+            if (slotResult != Result.OK) {
+                return slotResult;
+            }
+            return writePlayer(playerId, next);
         }
     }
 
@@ -185,7 +215,8 @@ public final class ShortcutStore {
         @Nonnull final String id,
         @Nonnull final String label,
         @Nonnull final String command,
-        final boolean enabled
+        final boolean enabled,
+        final int slot
     ) {
         synchronized (lock) {
             if (!isPlayerWritable(playerId)) {
@@ -197,8 +228,13 @@ public final class ShortcutStore {
                 return Result.ID;
             }
             final List<Shortcut> personal = new ArrayList<>(current.personal());
-            personal.set(index, new Shortcut(id, label, command, enabled));
-            return writePlayer(playerId, new PlayerShortcuts(current.overrides(), personal));
+            personal.set(index, new Shortcut(id, label, command, enabled, slot));
+            final PlayerShortcuts next = keepingChord(current, current.overrides(), personal);
+            final Result slotResult = uniquePlayerSlot(next, id, slot);
+            if (slotResult != Result.OK) {
+                return slotResult;
+            }
+            return writePlayer(playerId, next);
         }
     }
 
@@ -221,7 +257,7 @@ public final class ShortcutStore {
             if (!found) {
                 return Result.ID;
             }
-            return writePlayer(playerId, new PlayerShortcuts(current.overrides(), personal));
+            return writePlayer(playerId, keepingChord(current, current.overrides(), personal));
         }
     }
 
@@ -233,7 +269,8 @@ public final class ShortcutStore {
         @Nonnull final UUID playerId,
         @Nonnull final String id,
         @Nonnull final String command,
-        final boolean enabled
+        final boolean enabled,
+        final int slot
     ) {
         synchronized (lock) {
             if (!isPlayerWritable(playerId)) {
@@ -245,12 +282,19 @@ public final class ShortcutStore {
             }
             final PlayerShortcuts current = player(playerId);
             final Map<String, OverrideSetting> overrides = new LinkedHashMap<>(current.overrides());
-            if (serverShortcut.command().equals(command) && serverShortcut.enabled() == enabled) {
+            if (serverShortcut.command().equals(command)
+                && serverShortcut.enabled() == enabled
+                && serverShortcut.slot() == slot) {
                 overrides.remove(id);
             } else {
-                overrides.put(id, new OverrideSetting(command, enabled));
+                overrides.put(id, new OverrideSetting(command, enabled, slot));
             }
-            return writePlayer(playerId, new PlayerShortcuts(overrides, current.personal()));
+            final PlayerShortcuts next = keepingChord(current, overrides, current.personal());
+            final Result slotResult = uniquePlayerSlot(next, id, slot);
+            if (slotResult != Result.OK) {
+                return slotResult;
+            }
+            return writePlayer(playerId, next);
         }
     }
 
@@ -269,7 +313,7 @@ public final class ShortcutStore {
             }
             final Map<String, OverrideSetting> overrides = new LinkedHashMap<>(current.overrides());
             overrides.remove(id);
-            return writePlayer(playerId, new PlayerShortcuts(overrides, current.personal()));
+            return writePlayer(playerId, keepingChord(current, overrides, current.personal()));
         }
     }
 
@@ -359,6 +403,7 @@ public final class ShortcutStore {
             final JsonObject override = new JsonObject();
             override.addProperty("Command", entry.getValue().command());
             override.addProperty("Enabled", entry.getValue().enabled());
+            override.addProperty("Slot", entry.getValue().slot());
             overrides.add(entry.getKey(), override);
         }
         root.add("Overrides", overrides);
@@ -367,6 +412,9 @@ public final class ShortcutStore {
             personal.add(shortcutJson(shortcut));
         }
         root.add("Personal", personal);
+        if (shortcuts.chordMillis() != null) {
+            root.addProperty("ChordMillis", shortcuts.chordMillis());
+        }
         return root;
     }
 
@@ -377,6 +425,7 @@ public final class ShortcutStore {
         object.addProperty("Label", shortcut.label());
         object.addProperty("Command", shortcut.command());
         object.addProperty("Enabled", shortcut.enabled());
+        object.addProperty("Slot", shortcut.slot());
         return object;
     }
 
@@ -408,7 +457,11 @@ public final class ShortcutStore {
                 if (!command.ok()) {
                     continue;
                 }
-                overrides.put(id, new OverrideSetting(command.value(), bool(value, "Enabled", true)));
+                final int slot = readSlot(value);
+                if (slot < 0) {
+                    continue;
+                }
+                overrides.put(id, new OverrideSetting(command.value(), bool(value, "Enabled", true), slot));
             }
         }
         final List<Shortcut> personal = new ArrayList<>();
@@ -418,7 +471,47 @@ public final class ShortcutStore {
                 personal.add(readShortcut(element.getAsJsonObject()));
             }
         }
-        return new PlayerShortcuts(overrides, personal);
+        return new PlayerShortcuts(overrides, personal, readChord(root));
+    }
+
+    @Nullable
+    public Integer chordOverride(@Nonnull final UUID playerId) {
+        synchronized (lock) {
+            return player(playerId).chordMillis();
+        }
+    }
+
+    @Nonnull
+    public Result setChordOverride(@Nonnull final UUID playerId, @Nullable final Integer millis) {
+        synchronized (lock) {
+            if (!isPlayerWritable(playerId)) {
+                return Result.LOCKED;
+            }
+            final PlayerShortcuts current = player(playerId);
+            return writePlayer(playerId, new PlayerShortcuts(current.overrides(), current.personal(), millis));
+        }
+    }
+
+    @Nullable
+    private static Integer readChord(@Nonnull final JsonObject root) {
+        final JsonElement element = root.get("ChordMillis");
+        if (element == null || element.isJsonNull() || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        final int value = element.getAsInt();
+        if (value < ShortcutRules.CHORD_MIN_MILLIS || value > ShortcutRules.CHORD_MAX_MILLIS) {
+            return null;
+        }
+        return Integer.valueOf(value);
+    }
+
+    @Nonnull
+    private static PlayerShortcuts keepingChord(
+        @Nonnull final PlayerShortcuts current,
+        @Nonnull final Map<String, OverrideSetting> overrides,
+        @Nonnull final List<Shortcut> personal
+    ) {
+        return new PlayerShortcuts(overrides, personal, current.chordMillis());
     }
 
     @Nonnull
@@ -432,7 +525,60 @@ public final class ShortcutStore {
         if (ShortcutRules.checkLabel(rawLabel) != ShortcutRules.Problem.NONE) {
             throw new IllegalArgumentException("Shortcut label is invalid: " + id);
         }
-        return new Shortcut(id, ShortcutRules.labelOrId(rawLabel, id), command.value(), bool(object, "Enabled", true));
+        final int slot = readSlot(object);
+        if (slot < 0) {
+            throw new IllegalArgumentException("Shortcut slot is invalid: " + id);
+        }
+        return new Shortcut(id, ShortcutRules.labelOrId(rawLabel, id), command.value(), bool(object, "Enabled", true), slot);
+    }
+
+    /**
+     * @return {@code -1} when the stored slot is outside {@code 0}–{@code 9}
+     */
+    private static int readSlot(@Nonnull final JsonObject object) {
+        final JsonElement element = object.get("Slot");
+        if (element == null || element.isJsonNull()) {
+            return 0;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            return -1;
+        }
+        final int slot = element.getAsInt();
+        if (slot < 0 || slot > 9) {
+            return -1;
+        }
+        return slot;
+    }
+
+    @Nonnull
+    private static Result uniqueServerSlot(@Nonnull final List<Shortcut> shortcuts, @Nonnull final String id, final int slot) {
+        if (slot < 0 || slot > 8) {
+            return Result.SLOT;
+        }
+        if (slot == 0) {
+            return Result.OK;
+        }
+        for (Shortcut shortcut : shortcuts) {
+            if (shortcut.slot() == slot && !shortcut.id().equals(id)) {
+                return Result.SLOT_TAKEN;
+            }
+        }
+        return Result.OK;
+    }
+
+    @Nonnull
+    private Result uniquePlayerSlot(
+        @Nonnull final PlayerShortcuts next,
+        @Nonnull final String id,
+        final int slot
+    ) {
+        if (slot < 0 || slot > 8) {
+            return Result.SLOT;
+        }
+        if (ShortcutBook.slotTaken(ShortcutBook.resolve(server, next), id, slot)) {
+            return Result.SLOT_TAKEN;
+        }
+        return Result.OK;
     }
 
     @Nullable
@@ -454,7 +600,10 @@ public final class ShortcutStore {
 
     @Nonnull
     private static PlayerShortcuts copy(@Nonnull final PlayerShortcuts shortcuts) {
-        return new PlayerShortcuts(new LinkedHashMap<>(shortcuts.overrides()), new ArrayList<>(shortcuts.personal()));
+        return new PlayerShortcuts(
+            new LinkedHashMap<>(shortcuts.overrides()),
+            new ArrayList<>(shortcuts.personal()),
+            shortcuts.chordMillis());
     }
 
     private static int indexOf(@Nonnull final List<Shortcut> shortcuts, @Nonnull final String id) {

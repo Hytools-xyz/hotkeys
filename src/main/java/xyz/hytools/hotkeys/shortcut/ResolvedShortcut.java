@@ -10,6 +10,7 @@ public record ResolvedShortcut(
     @Nonnull String label,
     @Nonnull String command,
     boolean enabled,
+    int slot,
     @Nonnull ShortcutSource source,
     boolean overridden
 ) {

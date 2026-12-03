@@ -57,6 +57,7 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
     ) {
         final Messages messages = plugin.messages();
         commands.append(PAGE);
+        commands.set("#CloseButton.Visible", true);
         commands.set("#Heading.Text", messages.text(admin ? "page.admin.title" : "page.player.title"));
         commands.set("#Hint.Text", messages.text(admin ? "page.admin.hint" : "page.player.hint"));
         commands.set("#Columns.Text", messages.text("page.columns"));
@@ -65,7 +66,12 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
         commands.set("#NewId.PlaceholderText", messages.text("placeholder.id"));
         commands.set("#NewLabel.PlaceholderText", messages.text("placeholder.label"));
         commands.set("#NewCommand.PlaceholderText", messages.text("placeholder.command"));
+        commands.set("#NewSlot.PlaceholderText", messages.text("placeholder.slot"));
         commands.set("#AddButton.Text", messages.text("button.add"));
+        commands.set("#WindowLabel.Text", messages.text("window.label"));
+        commands.set("#SaveWindow.Text", messages.text("button.save"));
+        commands.set("#ChordMillis.PlaceholderText", messages.text(admin ? "window.range" : "window.placeholder"));
+        commands.set("#ChordMillis.Value", Integer.toString(shownChordMillis()));
 
         final List<ResolvedShortcut> rows = rows();
         commands.set("#Empty.Visible", rows.isEmpty());
@@ -83,6 +89,7 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
             commands.set(selector + " #LabelText.Text", row.label());
             commands.set(selector + " #Label.Value", row.label());
             commands.set(selector + " #Command.Value", row.command());
+            commands.set(selector + " #Slot.Value", row.slot() == 0 ? "" : Integer.toString(row.slot()));
             commands.set(selector + " #Enabled.Value", row.enabled());
             commands.set(selector + " #Save.Text", messages.text("button.save"));
             commands.set(selector + " #Run.Text", messages.text("button.run"));
@@ -99,6 +106,7 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
                     .append("Source", row.source().name())
                     .append("@Label", selector + " #Label.Value")
                     .append("@Command", selector + " #Command.Value")
+                    .append("@Slot", selector + " #Slot.Value")
                     .append("@Enabled", selector + " #Enabled.Value"),
                 false);
             events.addEventBinding(CustomUIEventBindingType.Activating, selector + " #Run",
@@ -116,7 +124,11 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
                 .append("Action", "Add")
                 .append("@NewId", "#NewId.Value")
                 .append("@NewLabel", "#NewLabel.Value")
-                .append("@NewCommand", "#NewCommand.Value"),
+                .append("@NewCommand", "#NewCommand.Value")
+                .append("@NewSlot", "#NewSlot.Value"),
+            false);
+        events.addEventBinding(CustomUIEventBindingType.Activating, "#SaveWindow",
+            new EventData().append("Action", "Window").append("@ChordMillis", "#ChordMillis.Value"),
             false);
         events.addEventBinding(CustomUIEventBindingType.Activating, "#CloseButton",
             new EventData().append("Action", "Close"), false);
@@ -138,6 +150,7 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
             case "Delete" -> delete(data);
             case "Reset" -> reset(data);
             case "Add" -> add(data);
+            case "Window" -> saveWindow(data);
             default -> {
             }
         }
@@ -162,6 +175,11 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
             showStatus(plugin.messages().text("error.save"));
             return;
         }
+        final ShortcutRules.SlotText slot = ShortcutRules.normalizeSlot(data.slot);
+        if (!slot.ok()) {
+            showStatus(plugin.messages().text("error.slot"));
+            return;
+        }
         final ShortcutSource source = source(data.source);
         final boolean editLabel = admin || source == ShortcutSource.PERSONAL;
         if (editLabel && ShortcutRules.checkLabel(data.label) != ShortcutRules.Problem.NONE) {
@@ -171,11 +189,11 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
         final String label = ShortcutRules.labelOrId(data.label, id);
         final ShortcutStore.Result result;
         if (admin) {
-            result = plugin.shortcuts().updateServer(id, label, command.value(), data.enabled);
+            result = plugin.shortcuts().updateServer(id, label, command.value(), data.enabled, slot.value());
         } else if (source == ShortcutSource.PERSONAL) {
-            result = plugin.shortcuts().updatePersonal(playerRef.getUuid(), id, label, command.value(), data.enabled);
+            result = plugin.shortcuts().updatePersonal(playerRef.getUuid(), id, label, command.value(), data.enabled, slot.value());
         } else {
-            result = plugin.shortcuts().updateOverride(playerRef.getUuid(), id, command.value(), data.enabled);
+            result = plugin.shortcuts().updateOverride(playerRef.getUuid(), id, command.value(), data.enabled, slot.value());
         }
         finish(result, "status.saved", id);
     }
@@ -224,11 +242,55 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
             showStatus(plugin.messages().text("error.command"));
             return;
         }
+        final ShortcutRules.SlotText slot = ShortcutRules.normalizeSlot(data.newSlot);
+        if (!slot.ok()) {
+            showStatus(plugin.messages().text("error.slot"));
+            return;
+        }
         final String label = ShortcutRules.labelOrId(data.newLabel, id);
         final ShortcutStore.Result result = admin
-            ? plugin.shortcuts().addServer(id, label, command.value())
-            : plugin.shortcuts().addPersonal(playerRef.getUuid(), id, label, command.value());
+            ? plugin.shortcuts().addServer(id, label, command.value(), slot.value())
+            : plugin.shortcuts().addPersonal(playerRef.getUuid(), id, label, command.value(), slot.value());
         finish(result, "status.added", id);
+    }
+
+    private void saveWindow(@Nonnull final PageData data) {
+        if (!allowed()) {
+            showStatus(plugin.messages().text("error.denied"));
+            return;
+        }
+        final ShortcutRules.ChordText chord = ShortcutRules.normalizeChord(data.chordMillis, !admin);
+        if (!chord.ok()) {
+            showStatus(plugin.messages().text("error.window"));
+            return;
+        }
+        if (admin) {
+            plugin.saveChordMillis(chord.value().intValue());
+            status = plugin.messages().text("window.saved", "ms", Integer.toString(chord.value().intValue()));
+            rebuild();
+            return;
+        }
+        final ShortcutStore.Result result = plugin.shortcuts().setChordOverride(playerRef.getUuid(), chord.value());
+        if (result != ShortcutStore.Result.OK) {
+            showStatus(plugin.messages().text(messageKey(result)));
+            return;
+        }
+        if (chord.value() == null) {
+            status = plugin.messages().text("window.reset");
+        } else {
+            status = plugin.messages().text("window.saved", "ms", Integer.toString(chord.value().intValue()));
+        }
+        rebuild();
+    }
+
+    private int shownChordMillis() {
+        if (!admin) {
+            final Integer override = plugin.shortcuts().chordOverride(playerRef.getUuid());
+            if (override != null) {
+                return override.intValue();
+            }
+        }
+        return plugin.config().chordMillis();
     }
 
     private void finish(@Nonnull final ShortcutStore.Result result, @Nonnull final String okKey, @Nonnull final String id) {
@@ -278,7 +340,7 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
         final List<ResolvedShortcut> rows = new ArrayList<>();
         for (Shortcut shortcut : plugin.shortcuts().serverShortcuts()) {
             rows.add(new ResolvedShortcut(
-                shortcut.id(), shortcut.label(), shortcut.command(), shortcut.enabled(),
+                shortcut.id(), shortcut.label(), shortcut.command(), shortcut.enabled(), shortcut.slot(),
                 ShortcutSource.SERVER, false));
         }
         return rows;
@@ -300,6 +362,9 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
             case COMMAND -> "error.command";
             case DUPLICATE -> "error.duplicate";
             case SERVER_EXISTS -> "error.server_exists";
+            case SLOT -> "error.slot";
+            case SLOT_TAKEN -> "error.slot_taken";
+            case CHORD -> "error.window";
             case FULL -> "error.full";
             case LOCKED -> "error.locked";
             case OK, IO -> "error.save";
@@ -318,6 +383,8 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
                 (data, value) -> data.label = value, data -> data.label).add()
             .append(new KeyedCodec<>("@Command", Codec.STRING, false),
                 (data, value) -> data.command = value, data -> data.command).add()
+            .append(new KeyedCodec<>("@Slot", Codec.STRING, false),
+                (data, value) -> data.slot = value, data -> data.slot).add()
             .append(new KeyedCodec<>("@Enabled", Codec.BOOLEAN, false),
                 (data, value) -> data.enabled = value, data -> data.enabled).add()
             .append(new KeyedCodec<>("@NewId", Codec.STRING, false),
@@ -326,6 +393,10 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
                 (data, value) -> data.newLabel = value, data -> data.newLabel).add()
             .append(new KeyedCodec<>("@NewCommand", Codec.STRING, false),
                 (data, value) -> data.newCommand = value, data -> data.newCommand).add()
+            .append(new KeyedCodec<>("@NewSlot", Codec.STRING, false),
+                (data, value) -> data.newSlot = value, data -> data.newSlot).add()
+            .append(new KeyedCodec<>("@ChordMillis", Codec.STRING, false),
+                (data, value) -> data.chordMillis = value, data -> data.chordMillis).add()
             .build();
 
         private String action;
@@ -333,9 +404,12 @@ public final class HotkeysPage extends InteractiveCustomUIPage<HotkeysPage.PageD
         private String source;
         private String label;
         private String command;
+        private String slot;
         private Boolean enabled;
         private String newId;
         private String newLabel;
         private String newCommand;
+        private String newSlot;
+        private String chordMillis;
     }
 }

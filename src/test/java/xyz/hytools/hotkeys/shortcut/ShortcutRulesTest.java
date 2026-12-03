@@ -48,16 +48,17 @@ class ShortcutRulesTest {
 
     @Test
     void playerOverrideReplacesTheServerCommandAndPersonalEntriesAreAdded() {
-        final List<Shortcut> server = List.of(new Shortcut("home", "Home", "home", true));
+        final List<Shortcut> server = List.of(new Shortcut("home", "Home", "home", true, 1));
         final PlayerShortcuts player = new PlayerShortcuts(
-            Map.of("home", new OverrideSetting("spawn", false)),
-            List.of(new Shortcut("shop", "Shop", "shop", true))
+            Map.of("home", new OverrideSetting("spawn", false, 2)),
+            List.of(new Shortcut("shop", "Shop", "shop", true, 3))
         );
 
         final List<ResolvedShortcut> resolved = ShortcutBook.resolve(server, player);
 
         assertEquals(2, resolved.size());
         assertEquals("spawn", resolved.get(0).command());
+        assertEquals(2, resolved.get(0).slot());
         assertFalse(resolved.get(0).enabled());
         assertTrue(resolved.get(0).overridden());
         assertEquals(ShortcutSource.SERVER, resolved.get(0).source());
@@ -67,10 +68,10 @@ class ShortcutRulesTest {
 
     @Test
     void aPersonalIdThatCollidesWithTheServerIsHidden() {
-        final List<Shortcut> server = List.of(new Shortcut("home", "Home", "home", true));
+        final List<Shortcut> server = List.of(new Shortcut("home", "Home", "home", true, 0));
         final PlayerShortcuts player = new PlayerShortcuts(
             Map.of(),
-            List.of(new Shortcut("home", "Mine", "spawn", true))
+            List.of(new Shortcut("home", "Mine", "spawn", true, 0))
         );
 
         final List<ResolvedShortcut> resolved = ShortcutBook.resolve(server, player);
@@ -78,5 +79,43 @@ class ShortcutRulesTest {
         assertEquals(1, resolved.size());
         assertEquals("home", resolved.get(0).command());
         assertEquals(ShortcutSource.SERVER, resolved.get(0).source());
+    }
+
+    @Test
+    void blankSlotMeansNoKeyAndOnlyOneThroughEightAreAccepted() {
+        assertEquals(0, ShortcutRules.normalizeSlot(" ").value());
+        assertTrue(ShortcutRules.normalizeSlot(null).ok());
+        assertEquals(4, ShortcutRules.normalizeSlot("4").value());
+        assertEquals(8, ShortcutRules.normalizeSlot("8").value());
+        assertEquals(ShortcutRules.Problem.SLOT, ShortcutRules.normalizeSlot("0").problem());
+        assertEquals(ShortcutRules.Problem.SLOT, ShortcutRules.normalizeSlot("9").problem());
+        assertEquals(ShortcutRules.Problem.SLOT, ShortcutRules.normalizeSlot("10").problem());
+    }
+
+    @Test
+    void chordWindowAcceptsTheConfiguredRangeAndBlankClearsAPlayerOverride() {
+        assertEquals(700, ShortcutRules.normalizeChord("700", false).value());
+        assertEquals(800, ShortcutRules.normalizeChord(" 800 ", true).value());
+        assertEquals(ShortcutRules.Problem.CHORD, ShortcutRules.normalizeChord("199", false).problem());
+        assertEquals(ShortcutRules.Problem.CHORD, ShortcutRules.normalizeChord("", false).problem());
+        assertTrue(ShortcutRules.normalizeChord("", true).ok());
+        assertNull(ShortcutRules.normalizeChord(" ", true).value());
+    }
+
+    @Test
+    void theFirstEnabledShortcutOnASlotWinsAndDuplicatesAreRejected() {
+        final List<ResolvedShortcut> resolved = ShortcutBook.resolve(
+            List.of(new Shortcut("home", "Home", "home", true, 1)),
+            new PlayerShortcuts(
+                Map.of(),
+                List.of(new Shortcut("shop", "Shop", "shop", false, 1))
+            )
+        );
+
+        assertEquals("home", ShortcutBook.enabledForSlot(resolved, 1).id());
+        assertNull(ShortcutBook.enabledForSlot(resolved, 2));
+        assertTrue(ShortcutBook.slotTaken(resolved, "shop", 1));
+        assertTrue(ShortcutBook.slotTaken(resolved, "home", 1));
+        assertFalse(ShortcutBook.slotTaken(resolved, "home", 0));
     }
 }

@@ -7,9 +7,11 @@ import xyz.hytools.hotkeys.command.HkCommand;
 import xyz.hytools.hotkeys.command.HotkeysCommand;
 import xyz.hytools.hotkeys.config.HotkeysConfig;
 import xyz.hytools.hotkeys.i18n.Messages;
+import xyz.hytools.hotkeys.input.WalkHotbarSystem;
 import xyz.hytools.hotkeys.shortcut.ShortcutStore;
 
 import javax.annotation.Nonnull;
+import java.util.UUID;
 import java.util.logging.Level;
 
 /**
@@ -24,6 +26,7 @@ public final class HotkeysPlugin extends JavaPlugin {
     private final Config<HotkeysConfig> config = withConfig(HotkeysConfig.CODEC);
     private Messages messages;
     private ShortcutStore shortcuts;
+    private WalkHotbarSystem walkHotbar;
 
     public HotkeysPlugin(@Nonnull final JavaPluginInit init) {
         super(init);
@@ -44,7 +47,18 @@ public final class HotkeysPlugin extends JavaPlugin {
         shortcuts = new ShortcutStore(this);
         getCommandRegistry().registerCommand(new HotkeysCommand(this));
         getCommandRegistry().registerCommand(new HkCommand(this));
+        walkHotbar = new WalkHotbarSystem(this);
+        walkHotbar.register();
+        getEntityStoreRegistry().registerSystem(walkHotbar);
+        getEntityStoreRegistry().registerSystem(new WalkHotbarSystem.SlotProbe(this));
         getLogger().at(Level.INFO).log("Hotkeys setup complete (debug=%s)", Boolean.valueOf(config().isDebug()));
+    }
+
+    @Override
+    protected void shutdown() {
+        if (walkHotbar != null) {
+            walkHotbar.unregister();
+        }
     }
 
     @Override
@@ -66,6 +80,16 @@ public final class HotkeysPlugin extends JavaPlugin {
     @Nonnull
     public ShortcutStore shortcuts() {
         return shortcuts;
+    }
+
+    public int chordMillis(@Nonnull final UUID playerId) {
+        final Integer override = shortcuts.chordOverride(playerId);
+        return override == null ? config().chordMillis() : override.intValue();
+    }
+
+    public void saveChordMillis(final int millis) {
+        config().setChordMillis(millis);
+        config.save().join();
     }
 
     public void debug(@Nonnull final String message, @Nonnull final Object... args) {
